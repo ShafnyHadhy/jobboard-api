@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 const api = axios.create({
-    baseURL: 'https://jobboard-api-58qu.onrender.com/api',
+    baseURL: 'https://api.shafnyhadhy.me/api',
 });
 
 // Automatically add the auth token to requests if it exists
