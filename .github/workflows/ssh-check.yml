@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   check-connection:
-    name: Verify Private Oracle Access
+    name: Verify Private Oracle SSH Access
     runs-on: ubuntu-latest
 
     steps:
@@ -22,8 +22,25 @@ jobs:
           tags: tag:ci
           ping: 100.77.128.70
 
-      - name: Verify private network connectivity
+      - name: Configure SSH
+        env:
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+          ORACLE_KNOWN_HOSTS: ${{ secrets.ORACLE_TAILSCALE_KNOWN_HOSTS }}
         run: |
-          echo "Tailscale connection established."
-          tailscale status
-          tailscale ping --c 3 100.77.128.70
+          install -m 700 -d ~/.ssh
+
+          printf '%s\n' "$ORACLE_SSH_KEY" > ~/.ssh/oracle_deploy_key
+          chmod 600 ~/.ssh/oracle_deploy_key
+
+          printf '%s\n' "$ORACLE_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Test SSH authentication
+        run: |
+          ssh \
+            -i ~/.ssh/oracle_deploy_key \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            ubuntu@100.77.128.70 \
+            "echo 'SSH connection successful'; whoami; hostname"
