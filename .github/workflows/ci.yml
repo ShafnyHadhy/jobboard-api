@@ -17,6 +17,10 @@ jobs:
     name: Validate API
     runs-on: ubuntu-latest
 
+    defaults:
+      run:
+        working-directory: jobboard-api
+
     env:
       DATABASE_URL: postgresql://ci:ci@localhost:5432/jobboard_ci
 
@@ -29,6 +33,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
+          cache-dependency-path: jobboard-api/package-lock.json
 
       - name: Install dependencies
         run: npm ci
