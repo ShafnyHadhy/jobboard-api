@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   check-connection:
-    name: Verify Private Oracle SSH Access
+    name: Verify Dedicated Deployment Access
     runs-on: ubuntu-latest
 
     steps:
@@ -24,7 +24,7 @@ jobs:
 
       - name: Configure SSH
         env:
-          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_DEPLOY_SSH_KEY }}
           ORACLE_KNOWN_HOSTS: ${{ secrets.ORACLE_TAILSCALE_KNOWN_HOSTS }}
         run: |
           install -m 700 -d ~/.ssh
@@ -35,12 +35,12 @@ jobs:
           printf '%s\n' "$ORACLE_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
-      - name: Test SSH authentication
+      - name: Test deployment account
         run: |
           ssh \
             -i ~/.ssh/oracle_deploy_key \
             -o IdentitiesOnly=yes \
             -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
-            ubuntu@100.77.128.70 \
-            "echo 'SSH connection successful'; whoami; hostname"
+            jobboard-deploy@100.77.128.70 \
+            "whoami; id; test -r /var/www/jobboard/shared/.env && echo 'PASS: Environment readable'; test ! -w /var/www/jobboard/shared/.env && echo 'PASS: Environment protected'; mkdir /var/www/jobboard/releases/.github-test && rmdir /var/www/jobboard/releases/.github-test && echo 'PASS: Release directory writable'; if sudo -n true 2>/dev/null; then echo 'FAIL: Unexpected sudo access'; exit 1; else echo 'PASS: No passwordless sudo'; fi"
