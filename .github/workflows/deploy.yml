@@ -1,0 +1,112 @@
+
+name: JobBoard Production Deployment
+
+on:
+  workflow_run:
+    workflows:
+      - JobBoard API CI
+    types:
+      - completed
+    branches:
+      - main
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: jobboard-production-deployment
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to Oracle Cloud
+    if: >
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout validated commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Verify commit is still current on main
+        env:
+          VALIDATED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          git fetch origin main --depth=1
+
+          MAIN_SHA=$(git rev-parse FETCH_HEAD)
+
+          if [ "$MAIN_SHA" != "$VALIDATED_SHA" ]; then
+            echo "Deployment skipped: main has moved to a newer commit."
+            exit 1
+          fi
+
+          echo "Validated commit is still the latest main commit."
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Package API release
+        run: |
+          tar \
+            --exclude='./node_modules' \
+            --exclude='./generated' \
+            --exclude='./.env' \
+            --exclude='./.git' \
+            -czf release.tar.gz \
+            -C jobboard-api .
+
+          echo "Release archive created."
+          ls -lh release.tar.gz
+
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ vars.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ vars.TS_AUDIENCE }}
+          tags: tag:ci
+          ping: 100.77.128.70
+
+      - name: Configure SSH
+        env:
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_DEPLOY_SSH_KEY }}
+          ORACLE_KNOWN_HOSTS: ${{ secrets.ORACLE_TAILSCALE_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+
+          printf '%s\n' "$ORACLE_SSH_KEY" > ~/.ssh/oracle_deploy_key
+          chmod 600 ~/.ssh/oracle_deploy_key
+
+          printf '%s\n' "$ORACLE_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Transfer release archive
+        run: |
+          scp \
+            -i ~/.ssh/oracle_deploy_key \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            release.tar.gz \
+            jobboard-deploy@100.77.128.70:/var/lib/jobboard-deploy/release.tar.gz
+
+      - name: Deploy release
+        env:
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          ssh \
+            -i ~/.ssh/oracle_deploy_key \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            jobboard-deploy@100.77.128.70 \
+            "bash /var/lib/jobboard-deploy/deploy-release.sh $RELEASE_SHA"
